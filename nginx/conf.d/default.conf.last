@@ -1,0 +1,184 @@
+upstream backend {
+    server backend:3000;
+}
+
+upstream admin-panel {
+    server admin-panel:80;
+}
+
+# HTTP -> HTTPS редирект
+server {
+    listen 80;
+    server_name rich-bot.ru www.rich-bot.ru;
+    return 301 https://$server_name$request_uri;
+}
+
+# HTTPS сервер (стандартный порт)
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name rich-bot.ru www.rich-bot.ru;
+
+    # SSL сертификаты
+    ssl_certificate /etc/nginx/ssl/fullchain.crt;
+    ssl_certificate_key /etc/nginx/ssl/private.key;
+
+    # SSL настройки
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 10m;
+
+    # TCP настройки для стабильности
+    keepalive_timeout 65;
+    keepalive_requests 100;
+
+    # Таймауты
+    client_body_timeout 60s;
+    client_header_timeout 60s;
+    send_timeout 60s;
+    client_max_body_size 10M;
+
+    # Admin Panel
+    location /admin {
+        proxy_pass http://admin-panel;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 🔧 ТЕСТОВЫЙ РЕЖИМ - для отладки в браузере
+    location /test {
+        alias /usr/share/nginx/html/tgapp;
+        index index.html;
+        try_files $uri $uri/ /index.html;
+        
+        # Полностью отключаем кэш
+        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
+        add_header Pragma "no-cache" always;
+        add_header Expires "0" always;
+        add_header X-Test-Mode "enabled" always;
+    }
+
+    # Static assets для тестового режима
+    location /test/assets/ {
+        alias /usr/share/nginx/html/tgapp/assets/;
+        add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+    }
+
+    # Static assets - AGGRESSIVE NO-CACHE
+    location /assets/ {
+        root /usr/share/nginx/html/tgapp;
+        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
+        add_header Pragma "no-cache" always;
+        add_header Expires "0" always;
+    }
+
+    # Backend API
+    location /api {
+        proxy_pass http://backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    # Health check
+    location /health {
+        proxy_pass http://backend/api/health;
+        access_log off;
+    }
+
+    # Telegram App (главная страница) - STATIC FILES
+    location / {
+        root /usr/share/nginx/html/tgapp;
+        try_files $uri $uri/ /index.html;
+        
+        # No cache для HTML
+        location ~* \.html$ {
+            add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+        }
+    }
+}
+
+# HTTPS сервер (альтернативный порт 8443)
+server {
+    listen 8443 ssl;
+    http2 on;
+    server_name rich-bot.ru www.rich-bot.ru;
+
+    ssl_certificate /etc/nginx/ssl/fullchain.crt;
+    ssl_certificate_key /etc/nginx/ssl/private.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 10M;
+
+    # Admin Panel
+    location /admin {
+        proxy_pass http://admin-panel;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 🔧 ТЕСТОВЫЙ РЕЖИМ - для отладки в браузере
+    location /test {
+        alias /usr/share/nginx/html/tgapp;
+        index index.html;
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+        add_header X-Test-Mode "enabled" always;
+    }
+
+    location /test/assets/ {
+        alias /usr/share/nginx/html/tgapp/assets/;
+        add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+    }
+
+    # Static assets
+    location /assets/ {
+        root /usr/share/nginx/html/tgapp;
+        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
+        add_header Pragma "no-cache" always;
+        add_header Expires "0" always;
+    }
+
+    # Backend API
+    location /api {
+        proxy_pass http://backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    # Health check
+    location /health {
+        proxy_pass http://backend/api/health;
+        access_log off;
+    }
+
+    # Telegram App (главная страница)
+    location / {
+        root /usr/share/nginx/html/tgapp;
+        try_files $uri $uri/ /index.html;
+        location ~* \.html$ {
+            add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+        }
+    }
+}
+

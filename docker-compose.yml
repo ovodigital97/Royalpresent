@@ -1,0 +1,145 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: casminiapp-db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-casminiapp}
+      POSTGRES_USER: ${DB_USER:-casminiapp_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/src/db/migrations:/docker-entrypoint-initdb.d
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    networks:
+      - casminiapp-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-casminiapp_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: casminiapp-backend
+    env_file:
+      - ./backend/.env
+    environment:
+      # Переопределяем только DB_HOST для Docker network
+      DB_HOST: postgres
+      NODE_ENV: production
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - casminiapp-network
+    volumes:
+      - ./backend/src:/app/src
+      - ./logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Admin Panel Frontend
+  admin-panel:
+    build:
+      context: ./admin-panel
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000/api}
+    container_name: casminiapp-admin
+    ports:
+      - "${ADMIN_PORT:-8080}:80"
+    depends_on:
+      - backend
+    networks:
+      - casminiapp-network
+    restart: unless-stopped
+
+  # Telegram Bot
+  telegram-bot:
+    build:
+      context: ./telegram-bot
+      dockerfile: Dockerfile
+    container_name: rich-bot-telegram
+    env_file:
+      - telegram-bot/.env
+    environment:
+      # Переопределяем DB хост для Docker network
+      DB_HOST: postgres
+      DB_PORT: 5432
+    volumes:
+      # Shared volume для изображений призов
+      - prize_images:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - casminiapp-network
+    restart: unless-stopped
+
+  # Telegram App Frontend - ЗАПУСКАЕТСЯ БЕЗ DOCKER через systemd
+  # tgapp:
+  #   build:
+  #     context: ./tgapp
+  #     dockerfile: Dockerfile
+  #     args:
+  #       VITE_API_URL: ${VITE_API_URL:-http://localhost:3000/api}
+  #       VITE_TELEGRAM_BOT_NAME: ${VITE_TELEGRAM_BOT_NAME:-}
+  #   container_name: casminiapp-tgapp
+  #   ports:
+  #     - "${TGAPP_PORT:-8081}:80"
+  #   depends_on:
+  #     - backend
+  #   networks:
+  #     - casminiapp-network
+  #   restart: unless-stopped
+
+  # Nginx Reverse Proxy (опционально)
+  nginx:
+    image: nginx:alpine
+    container_name: casminiapp-nginx
+    ports:
+      - "${NGINX_PORT:-80}:80"
+      - "${NGINX_SSL_PORT:-443}:443"
+      - "8443:8443"  # Альтернативный HTTPS порт для обхода блокировок
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - ./nginx/logs:/var/log/nginx
+      - ./tgapp/dist:/usr/share/nginx/html/tgapp:ro
+      # Shared volume для раздачи изображений призов
+      - prize_images:/usr/share/nginx/html/uploads:ro
+    depends_on:
+      - backend
+      - admin-panel
+    networks:
+      - casminiapp-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+  prize_images:
+    driver: local
+
+networks:
+  casminiapp-network:
+    driver: bridge
+

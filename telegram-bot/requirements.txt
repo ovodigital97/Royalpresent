@@ -1,0 +1,15 @@
+# Telegram Bot Dependencies
+aiogram==3.17.0
+python-dotenv==1.0.1
+aiohttp==3.11.11
+pydantic==2.10.5
+requests==2.31.0
+psycopg2-binary==2.9.9
+beautifulsoup4==4.12.3
+lxml==5.1.0
+
+# Image processing для конвертации .tgs в .gif
+Pillow==10.4.0
+lottie==0.7.0
+cairosvg==2.7.1
+

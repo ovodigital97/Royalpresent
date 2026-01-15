@@ -1,0 +1,73 @@
+// Пример файла для запуска сервера
+// Переименуйте этот файл в index.js и настройте под ваши нужды
+
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const { Pool } = require('pg');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Подключение к базе данных
+const pool = new Pool({
+  host: process.env.DB_HOST || 'localhost',
+  port: process.env.DB_PORT || 5432,
+  database: process.env.DB_NAME,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+});
+
+// Middleware
+app.use(cors({
+  origin: process.env.CORS_ORIGIN || '*',
+  credentials: true
+}));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Проверка подключения к БД
+pool.query('SELECT NOW()', (err, res) => {
+  if (err) {
+    console.error('Ошибка подключения к базе данных:', err);
+  } else {
+    console.log('Подключение к базе данных установлено:', res.rows[0].now);
+  }
+});
+
+// Базовые маршруты
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// Здесь добавьте ваши маршруты
+// app.use('/api/admin', require('./routes/admin'));
+// app.use('/api/bot', require('./bot'));
+
+// TON и NFT маршруты
+app.use('/api/ton', require('./routes/ton'));
+app.use('/api/ton/settings', require('./routes/tonSettings'));
+app.use('/api/nft', require('./routes/nft'));
+
+// Обработка ошибок
+app.use((err, req, res, next) => {
+  console.error(err.stack);
+  res.status(500).json({ error: 'Что-то пошло не так!' });
+});
+
+// Запуск сервера
+app.listen(PORT, () => {
+  console.log(`Сервер запущен на порту ${PORT}`);
+  console.log(`Окружение: ${process.env.NODE_ENV || 'development'}`);
+});
+
+// Graceful shutdown
+process.on('SIGTERM', () => {
+  console.log('SIGTERM получен, закрытие сервера...');
+  pool.end(() => {
+    console.log('Подключение к БД закрыто');
+    process.exit(0);
+  });
+});
+
+
